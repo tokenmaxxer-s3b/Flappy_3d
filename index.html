@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2f7fef">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Flappy 3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+<div id="score">0</div>
+<button id="mute" aria-label="Toggle sound">🔊</button>
+
+<div id="menu" class="overlay">
+  <div class="title">FLAPPY<span>3D</span></div>
+  <div class="best">BEST <b id="menuBest">0</b></div>
+  <div class="hint pulse">TAP TO FLY</div>
+  <div class="sub">Touch · Click · Space</div>
+</div>
+
+<div id="over" class="overlay hidden">
+  <div class="card">
+    <div class="over-title">GAME OVER</div>
+    <div id="newBest" class="badge hidden">NEW BEST!</div>
+    <div class="scores">
+      <div>SCORE<b id="finalScore">0</b></div>
+      <div>BEST<b id="bestScore">0</b></div>
+    </div>
+    <button id="again">FLY AGAIN</button>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
