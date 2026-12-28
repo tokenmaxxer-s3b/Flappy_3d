@@ -28,6 +28,10 @@
     newBest: $('newBest'),
     overMode: $('overMode'),
     mute: $('mute'),
+    iconSound: $('iconSound'),
+    iconMuted: $('iconMuted'),
+    medal: $('medal'),
+    medalLabel: $('medalLabel'),
     modeSwitch: $('modeSwitch'),
     modeNormal: $('modeNormal'),
     modeEasy: $('modeEasy'),
@@ -39,29 +43,43 @@
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   $('game').appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xe4f2fc, 50, 160);
+  scene.fog = new THREE.Fog(0xe4f2fc, 45, 150);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
   camera.position.set(0, 3.2, 9);
 
-  scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x2a4a5a, 0.45));
-  const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.4);
-  sunLight.position.set(-30, 35, -40);
+  scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x2a4a5a, 0.4));
+  const sunLight = new THREE.DirectionalLight(0xffe9c4, 2.6);
+  sunLight.position.set(-16, 26, 14);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.camera.left = -18;
+  sunLight.shadow.camera.right = 18;
+  sunLight.shadow.camera.top = 18;
+  sunLight.shadow.camera.bottom = -18;
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 90;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.03;
+  sunLight.target.position.set(0, 0, -6);
   scene.add(sunLight);
-  const fillLight = new THREE.DirectionalLight(0x9ec8ff, 0.35);
+  scene.add(sunLight.target);
+  const fillLight = new THREE.DirectionalLight(0x9ec8ff, 0.3);
   fillLight.position.set(20, 10, 30);
   scene.add(fillLight);
 
-  function canvasTex(w, h, draw) {
+  function canvasTex(w, h, draw, srgb) {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     draw(c.getContext('2d'), w, h);
     const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
+    if (srgb !== false) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }
 
@@ -191,54 +209,114 @@
   const pipeTex = canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#3fae5a';
     g.fillRect(0, 0, w, h);
-    g.fillStyle = '#49c465';
+    g.fillStyle = '#45bb60';
     g.fillRect(0, h * 0.3, w, h * 0.4);
-    g.fillStyle = '#358f4c';
-    g.fillRect(0, 0, w, h * 0.08);
-    g.fillRect(0, h * 0.92, w, h * 0.08);
-    g.fillStyle = 'rgba(255,255,255,0.12)';
-    g.fillRect(w * 0.18, 0, w * 0.1, h);
+    g.fillStyle = '#379a50';
+    g.fillRect(0, 0, w, h * 0.06);
+    g.fillRect(0, h * 0.94, w, h * 0.06);
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fillRect(w * 0.18, 0, w * 0.08, h);
   });
   pipeTex.wrapS = pipeTex.wrapT = THREE.RepeatWrapping;
 
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(1200, 1200),
-    new THREE.MeshStandardMaterial({
-      color: 0x0e5a78,
-      roughness: 0.12,
-      metalness: 0.0,
-      normalMap: waterNormalTex,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      envMapIntensity: 1.25,
-    })
-  );
+  const foamTex = canvasTex(128, 128, (g, w, h) => {
+    const grd = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+    grd.addColorStop(0, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.55, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.72, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.88, 'rgba(255,255,255,0.25)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+  });
+
+  const waterTime = { value: 0 };
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0e5a78,
+    roughness: 0.16,
+    metalness: 0.05,
+    normalMap: waterNormalTex,
+    normalScale: new THREE.Vector2(0.4, 0.4),
+    envMapIntensity: 1.25,
+  });
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float uTime;
+        varying float vWaveH;
+        void waterWave(vec2 p, out float h, out vec2 g) {
+          h = 0.0;
+          g = vec2(0.0);
+          float ph;
+          ph = dot(p, vec2(0.35, 0.0)) + uTime * 1.1;
+          h += 0.16 * sin(ph); g += 0.16 * cos(ph) * vec2(0.35, 0.0);
+          ph = dot(p, vec2(0.12, 0.28)) - uTime * 0.9;
+          h += 0.14 * sin(ph); g += 0.14 * cos(ph) * vec2(0.12, 0.28);
+          ph = dot(p, vec2(0.5, 0.5)) + uTime * 1.6;
+          h += 0.07 * sin(ph); g += 0.07 * cos(ph) * vec2(0.5, 0.5);
+          ph = dot(p, vec2(0.72, -0.54)) - uTime * 2.1;
+          h += 0.04 * sin(ph); g += 0.04 * cos(ph) * vec2(0.72, -0.54);
+        }
+      `)
+      .replace('#include <beginnormal_vertex>', `
+        float wh; vec2 wg;
+        waterWave(position.xy, wh, wg);
+        vec3 objectNormal = normalize(vec3(-wg.x, -wg.y, 1.0));
+      `)
+      .replace('#include <begin_vertex>', `
+        float wh2; vec2 wg2;
+        waterWave(position.xy, wh2, wg2);
+        vec3 transformed = vec3(position);
+        transformed.z += wh2;
+        vWaveH = wh2;
+      `);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vWaveH;
+      `)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.55, 0.62), clamp(vWaveH * 1.5 + 0.25, 0.0, 1.0) * 0.30);
+      `);
+  };
+  waterMat.customProgramCacheKey = () => 'duck-water-v1';
+
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000, 180, 180), waterMat);
   water.rotation.x = -Math.PI / 2;
   water.position.y = CFG.waterY;
+  water.receiveShadow = true;
   scene.add(water);
 
-  const hillMat = new THREE.MeshStandardMaterial({ color: 0x86b89b, roughness: 1 });
-  for (let i = 0; i < 7; i++) {
-    const hh = 6 + Math.random() * 5;
-    const hill = new THREE.Mesh(new THREE.ConeGeometry(10 + Math.random() * 10, hh, 24), hillMat);
-    hill.position.set(-45 + i * 15 + Math.random() * 6, CFG.waterY + hh / 2 - 1.2, -92 - Math.random() * 8);
-    scene.add(hill);
+  function addMountains(zBase, color, count) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 1 });
+    for (let i = 0; i < count; i++) {
+      const hh = 7 + Math.random() * 6;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(9 + Math.random() * 9, hh, 20), mat);
+      m.position.set(-50 + i * (100 / count) + Math.random() * 6, CFG.waterY + hh / 2 - 1.5, zBase - Math.random() * 10);
+      scene.add(m);
+    }
   }
+  addMountains(-82, 0x86b89b, 6);
+  addMountains(-104, 0x9db8c9, 7);
 
   const clouds = [];
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
   const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 8; i++) {
     const cl = new THREE.Group();
-    const n = 3 + Math.floor(Math.random() * 3);
+    const n = 4 + Math.floor(Math.random() * 3);
     for (let j = 0; j < n; j++) {
       const s = new THREE.Mesh(cloudGeo, cloudMat);
-      s.position.set(j * 1.3 - n * 0.6, Math.random() * 0.5, Math.random() * 0.8);
-      const sc = 0.8 + Math.random() * 0.8;
-      s.scale.set(sc * 1.5, sc * 0.75, sc);
+      s.position.set(j * 1.25 - n * 0.55, Math.random() * 0.6, Math.random() * 0.9);
+      const sc = 0.9 + Math.random() * 0.9;
+      s.scale.set(sc * 1.5, sc * 0.8, sc);
       cl.add(s);
     }
-    cl.position.set((Math.random() - 0.5) * 50, 8 + Math.random() * 10, -20 - Math.random() * 70);
-    cl.userData.speed = 1.2 + Math.random() * 2;
+    const baseY = 8 + Math.random() * 10;
+    cl.position.set((Math.random() - 0.5) * 50, baseY, -20 - Math.random() * 70);
+    cl.userData.speed = 0.6 + Math.random() * 1.2;
+    cl.userData.baseY = baseY;
+    cl.userData.phase = Math.random() * Math.PI * 2;
     scene.add(cl);
     clouds.push(cl);
   }
@@ -296,57 +374,21 @@
       g.add(foot);
     }
 
+    g.traverse((o) => {
+      if (o.isMesh) o.castShadow = true;
+    });
     scene.add(g);
     return { group: g, wings };
   }
   const bird = buildBird();
 
-  const shadowTex = canvasTex(128, 128, (g, w, h) => {
-    const grd = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
-    grd.addColorStop(0, 'rgba(0,20,30,0.55)');
-    grd.addColorStop(1, 'rgba(0,20,30,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, w, h);
-  });
-  const birdShadow = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 24),
-    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
-  );
-  birdShadow.rotation.x = -Math.PI / 2;
-  birdShadow.visible = false;
-  scene.add(birdShadow);
-
   const pipes = [];
   const pipeGeo = new THREE.CylinderGeometry(CFG.pipeR, CFG.pipeR, 1, 24);
-  const pipeMat = new THREE.MeshPhysicalMaterial({
-    map: pipeTex, roughness: 0.3, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.25, envMapIntensity: 1.0,
-  });
+  const pipeMat = new THREE.MeshStandardMaterial({ map: pipeTex, roughness: 0.22, metalness: 0.35, envMapIntensity: 1.2 });
   const rimGeo = new THREE.TorusGeometry(CFG.pipeR + 0.03, 0.13, 12, 36);
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x2e9e4f, emissive: 0x144d28, roughness: 0.4 });
-  const foamGeo = new THREE.TorusGeometry(CFG.pipeR + 0.28, 0.09, 8, 32);
-  const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
-
-  let mode = localStorage.getItem('flappy3d.mode') === 'easy' ? 'easy' : 'normal';
-  let state = 'MENU';
-  let score = 0;
-  let best = parseInt(localStorage.getItem('flappy3d.best') || '0', 10) || 0;
-  let vy = 0;
-  let flapTimer = 0;
-  let dyingTime = 0;
-  let restartLock = 0;
-  let shakeTime = 0;
-  let shakeMag = 0;
-  let camY = 3.2;
-  let time = 0;
-
-  function currentSpeed() {
-    const m = MODES[mode];
-    return Math.min(m.speed + score * m.growth, m.maxSpeed);
-  }
-  function currentGap() {
-    const m = MODES[mode];
-    return Math.max(m.gap - score * m.gapShrink, m.minGap);
-  }
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x2e9e4f, roughness: 0.3, metalness: 0.5, envMapIntensity: 1.1 });
+  const foamGeo = new THREE.CircleGeometry(CFG.pipeR + 0.55, 32);
+  const foamMat = new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false });
 
   function spawnPipe(z) {
     const gap = currentGap();
@@ -355,34 +397,43 @@
     const gapTop = center + gap / 2;
     const g = new THREE.Group();
 
+    const bottomGroup = new THREE.Group();
     const hB = Math.max(gapBottom - CFG.waterY, 0.5);
     const bottom = new THREE.Mesh(pipeGeo, pipeMat);
     bottom.scale.y = hB;
     bottom.position.y = CFG.waterY + hB / 2;
-    g.add(bottom);
+    bottom.castShadow = true;
+    bottom.receiveShadow = true;
+    bottomGroup.add(bottom);
+
+    const rimB = new THREE.Mesh(rimGeo, rimMat);
+    rimB.rotation.x = Math.PI / 2;
+    rimB.position.y = gapBottom;
+    bottomGroup.add(rimB);
+
+    const foam = new THREE.Mesh(foamGeo, foamMat);
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.y = CFG.waterY + 0.06;
+    bottomGroup.add(foam);
+
+    bottomGroup.userData.phase = Math.random() * Math.PI * 2;
+    g.add(bottomGroup);
 
     const hT = 42;
     const top = new THREE.Mesh(pipeGeo, pipeMat);
     top.scale.y = hT;
     top.position.y = gapTop + hT / 2;
+    top.castShadow = true;
+    top.receiveShadow = true;
     g.add(top);
 
-    const rimB = new THREE.Mesh(rimGeo, rimMat);
-    rimB.rotation.x = Math.PI / 2;
-    rimB.position.y = gapBottom;
-    g.add(rimB);
     const rimT = new THREE.Mesh(rimGeo, rimMat);
     rimT.rotation.x = Math.PI / 2;
     rimT.position.y = gapTop;
     g.add(rimT);
 
-    const foam = new THREE.Mesh(foamGeo, foamMat);
-    foam.rotation.x = Math.PI / 2;
-    foam.position.y = CFG.waterY + 0.04;
-    g.add(foam);
-
     g.position.z = z;
-    g.userData = { gapBottom, gapTop, scored: false };
+    g.userData = { gapBottom, gapTop, scored: false, bottomGroup };
     scene.add(g);
     pipes.push(g);
   }
@@ -439,6 +490,50 @@
     }
   }
 
+  const rings = [];
+  const ringGeo = new THREE.RingGeometry(0.42, 0.55, 40);
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(ringGeo, mat);
+    mesh.visible = false;
+    scene.add(mesh);
+    rings.push({ mesh, life: 0, max: 0.6, from: 1, to: 4 });
+  }
+
+  function spawnRing(pos, color, flat, from, to, dur) {
+    let r = rings[0];
+    for (const cand of rings) {
+      if (cand.life <= 0) {
+        r = cand;
+        break;
+      }
+    }
+    r.mesh.visible = true;
+    r.mesh.position.copy(pos);
+    r.mesh.rotation.set(flat ? -Math.PI / 2 : 0, 0, 0);
+    r.mesh.material.color.set(color);
+    r.mesh.material.opacity = 0.7;
+    r.mesh.scale.set(from, from, from);
+    r.life = r.max = dur;
+    r.from = from;
+    r.to = to;
+  }
+
+  function updateRings(dt) {
+    for (const r of rings) {
+      if (r.life <= 0) continue;
+      r.life -= dt;
+      if (r.life <= 0) {
+        r.mesh.visible = false;
+        continue;
+      }
+      const t = 1 - r.life / r.max;
+      const s = r.from + (r.to - r.from) * t;
+      r.mesh.scale.set(s, s, s);
+      r.mesh.material.opacity = 0.7 * (1 - t);
+    }
+  }
+
   let actx = null;
   let muted = localStorage.getItem('flappy3d.muted') === '1';
 
@@ -469,49 +564,40 @@
     o.stop(t0 + dur + 0.05);
   }
 
-  function sfxFlap() {
-    blip(260, 540, 0.09, 'square', 0.05);
-  }
-  function sfxScore() {
-    blip(660, 660, 0.08, 'triangle', 0.14);
-    blip(990, 990, 0.14, 'triangle', 0.14, 0.09);
-  }
-  function sfxHit() {
+  function noiseBurst(dur, filterType, freq, vol) {
     if (!actx || muted) return;
-    const dur = 0.3;
-    const buf = actx.createBuffer(1, actx.sampleRate * dur, actx.sampleRate);
+    const buf = actx.createBuffer(1, Math.floor(actx.sampleRate * dur), actx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
     const src = actx.createBufferSource();
     src.buffer = buf;
     const f = actx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.frequency.value = 600;
+    f.type = filterType;
+    f.frequency.value = freq;
     const g = actx.createGain();
-    g.gain.value = 0.3;
+    g.gain.value = vol;
     src.connect(f);
     f.connect(g);
     g.connect(actx.destination);
     src.start();
+  }
+
+  function sfxFlap() {
+    noiseBurst(0.07, 'bandpass', 1400, 0.08);
+    blip(260, 540, 0.09, 'square', 0.05);
+  }
+  function sfxScore(combo) {
+    const base = 420 + Math.min(combo, 20) * 20;
+    blip(base, base, 0.07, 'triangle', 0.14);
+    blip(base * 1.5, base * 1.5, 0.12, 'triangle', 0.14, 0.07);
+  }
+  function sfxHit() {
+    noiseBurst(0.3, 'lowpass', 600, 0.3);
     blip(150, 40, 0.3, 'sawtooth', 0.12);
   }
   function sfxSplash() {
-    if (!actx || muted) return;
-    const dur = 0.4;
-    const buf = actx.createBuffer(1, actx.sampleRate * dur, actx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
-    const src = actx.createBufferSource();
-    src.buffer = buf;
-    const f = actx.createBiquadFilter();
-    f.type = 'highpass';
-    f.frequency.value = 900;
-    const g = actx.createGain();
-    g.gain.value = 0.22;
-    src.connect(f);
-    f.connect(g);
-    g.connect(actx.destination);
-    src.start();
+    noiseBurst(0.4, 'highpass', 900, 0.22);
+    blip(320, 90, 0.25, 'sine', 0.08);
   }
 
   function vibrate(p) {
@@ -519,7 +605,8 @@
   }
 
   function updateMuteIcon() {
-    ui.mute.textContent = muted ? '🔇' : '🔊';
+    ui.iconSound.style.display = muted ? 'none' : 'block';
+    ui.iconMuted.style.display = muted ? 'block' : 'none';
   }
   function updateModeUI() {
     ui.modeNormal.classList.toggle('active', mode === 'normal');
@@ -530,6 +617,24 @@
     localStorage.setItem('flappy3d.mode', m);
     updateModeUI();
   }
+
+  let mode = localStorage.getItem('flappy3d.mode') === 'easy' ? 'easy' : 'normal';
+  let state = 'MENU';
+  let score = 0;
+  let best = parseInt(localStorage.getItem('flappy3d.best') || '0', 10) || 0;
+  let vy = 0;
+  let flapTimer = 0;
+  let squash = 0;
+  let nearWater = false;
+  let dyingTime = 0;
+  let restartLock = 0;
+  let hitStop = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let camY = 3.2;
+  let lookYSmooth = 2.4;
+  let time = 0;
+
   updateMuteIcon();
   updateModeUI();
   ui.menuBest.textContent = best;
@@ -542,13 +647,22 @@
     updateMuteIcon();
     if (!muted) {
       initAudio();
-      sfxScore();
+      sfxScore(1);
     }
   });
   ui.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
   ui.modeSwitch.addEventListener('pointerdown', (e) => e.stopPropagation());
   ui.modeNormal.addEventListener('click', () => setMode('normal'));
   ui.modeEasy.addEventListener('click', () => setMode('easy'));
+
+  function currentSpeed() {
+    const m = MODES[mode];
+    return Math.min(m.speed + score * m.growth, m.maxSpeed);
+  }
+  function currentGap() {
+    const m = MODES[mode];
+    return Math.max(m.gap - score * m.gapShrink, m.minGap);
+  }
 
   function setScoreUI() {
     ui.score.textContent = score;
@@ -564,8 +678,12 @@
     clearPipes();
     bird.group.position.set(0, 2, 0);
     bird.group.rotation.set(0, 0, 0);
+    bird.group.scale.set(1, 1, 1);
     vy = MODES[mode].flapV;
     flapTimer = 0.3;
+    squash = 0;
+    nearWater = false;
+    hitStop = 0;
     spawnPipe(CFG.firstPipeZ);
     state = 'PLAYING';
     ui.menu.classList.add('hidden');
@@ -579,18 +697,27 @@
     if (state !== 'PLAYING') return;
     state = 'DYING';
     dyingTime = 0;
-    shakeTime = 0.5;
-    shakeMag = 0.35;
+    hitStop = 0.09;
+    shakeTime = 0.4;
+    shakeMag = 0.3;
     if (cause === 'water') {
       sfxSplash();
       vibrate([20, 30, 60]);
       burst(new THREE.Vector3(0, CFG.waterY + 0.2, 0), 24, [0xffffff, 0xbfe8ff, 0x7fc4e8], 6);
+      spawnRing(new THREE.Vector3(0, CFG.waterY + 0.06, 0), 0xffffff, true, 0.6, 4.5, 0.8);
     } else {
       sfxHit();
       vibrate([30, 40, 90]);
       burst(bird.group.position, 26, [0xff8c1a, 0xffd23f, 0xff5a3c, 0x999999], 7);
       burst(bird.group.position, 10, [0xffffff, 0xfff2cc], 4);
     }
+  }
+
+  function medalFor(s) {
+    if (s >= 25) return 'gold';
+    if (s >= 12) return 'silver';
+    if (s >= 5) return 'bronze';
+    return null;
   }
 
   function gameOver() {
@@ -604,9 +731,18 @@
     ui.bestScore.textContent = best;
     ui.menuBest.textContent = best;
     ui.overMode.textContent = mode === 'easy' ? 'EASY MODE' : 'NORMAL MODE';
+    const tier = medalFor(score);
+    ui.medal.classList.remove('gold', 'silver', 'bronze');
+    if (tier) {
+      ui.medal.classList.add(tier);
+      ui.medalLabel.textContent = tier.toUpperCase();
+      ui.medal.classList.remove('hidden');
+    } else {
+      ui.medal.classList.add('hidden');
+    }
     ui.newBest.classList.toggle('hidden', !isBest);
     ui.over.classList.remove('hidden');
-    restartLock = performance.now() + 650;
+    restartLock = performance.now() + 450;
   }
 
   function flap() {
@@ -618,9 +754,13 @@
     if (state === 'PLAYING') {
       vy = MODES[mode].flapV;
       flapTimer = 0.3;
+      squash = 1;
       sfxFlap();
       vibrate(8);
-      burst(bird.group.position, 5, [0xffffff, 0xeaf6ff], 2.5);
+      burst(bird.group.position, 6, [0xffd23f, 0xfff2cc, 0xffffff], 3);
+      if (bird.group.position.y < CFG.waterY + 3) {
+        burst(bird.group.position, 4, [0xffffff, 0xbfe8ff], 3);
+      }
     } else if (state === 'GAMEOVER' && performance.now() > restartLock) {
       startGame();
     }
@@ -663,33 +803,44 @@
     }
     const w = Math.sin(time * speed) * amp;
     for (const { pivot, s } of bird.wings) pivot.rotation.z = w * s;
+
+    squash = Math.max(0, squash - dt / 0.18);
+    const sy = 1 + 0.22 * squash;
+    const sxz = 1 - 0.12 * squash;
+    bird.group.scale.set(sxz, sy, sxz);
   }
 
   function update(dt) {
     time += dt;
-
+    waterTime.value = time;
     waterNormalTex.offset.x = (waterNormalTex.offset.x + dt * 0.008) % 1;
     const flow = state === 'PLAYING' ? currentSpeed() * 0.0015 : 0;
     waterNormalTex.offset.y = (waterNormalTex.offset.y + dt * (0.012 + flow)) % 1;
 
     for (const cl of clouds) {
       cl.position.z += cl.userData.speed * dt;
+      cl.position.y = cl.userData.baseY + Math.sin(time * 0.3 + cl.userData.phase) * 0.4;
       if (cl.position.z > 25) {
         cl.position.z = -95;
         cl.position.x = (Math.random() - 0.5) * 50;
-        cl.position.y = 8 + Math.random() * 10;
+        cl.userData.baseY = 8 + Math.random() * 10;
       }
     }
     updateParticles(dt);
+    updateRings(dt);
+
+    for (const p of pipes) {
+      const bg = p.userData.bottomGroup;
+      if (bg) bg.position.y = Math.sin(time * 1.4 + bg.userData.phase) * 0.06;
+    }
 
     if (state === 'MENU') {
       bird.group.position.y = 2 + Math.sin(time * 2) * 0.25;
       bird.group.rotation.x = Math.sin(time * 2) * 0.08;
       camY += (3.4 - camY) * Math.min(1, dt * 3);
       camera.position.x = Math.sin(time * 0.25) * 1.4;
-      birdShadow.visible = false;
+      lookYSmooth += (2.4 - lookYSmooth) * Math.min(1, dt * 4);
     } else if (state === 'PLAYING') {
-      birdShadow.visible = true;
       camera.position.x += (0 - camera.position.x) * Math.min(1, dt * 3);
       const m = MODES[mode];
       vy -= m.gravity * dt;
@@ -700,9 +851,16 @@
         vy = Math.min(vy, 0);
       }
       const targetRot = Math.max(-0.55, Math.min(0.65, vy * 0.07));
-      bird.group.rotation.x += (targetRot - bird.group.rotation.x) * Math.min(1, dt * 8);
+      bird.group.rotation.x += (targetRot - bird.group.rotation.x) * Math.min(1, dt * 10);
 
       const speed = currentSpeed();
+
+      if (vy < 0 && b.y - m.hitR < CFG.waterY + 1.1 && !nearWater) {
+        nearWater = true;
+        spawnRing(new THREE.Vector3(b.x, CFG.waterY + 0.06, b.z), 0xffffff, true, 0.6, 3.2, 0.7);
+        burst(new THREE.Vector3(b.x, CFG.waterY + 0.15, b.z), 8, [0xffffff, 0xbfe8ff, 0x7fc4e8], 4);
+      }
+      if (b.y > CFG.waterY + 2.6) nearWater = false;
 
       for (let i = pipes.length - 1; i >= 0; i--) {
         const p = pipes[i];
@@ -713,13 +871,10 @@
           ud.scored = true;
           score++;
           setScoreUI();
-          sfxScore();
-          burst(
-            new THREE.Vector3(0, (ud.gapBottom + ud.gapTop) / 2, 0),
-            12,
-            [0xffd23f, 0xfff2cc, 0xffb02e],
-            5
-          );
+          sfxScore(score);
+          const gy = (ud.gapBottom + ud.gapTop) / 2;
+          burst(new THREE.Vector3(0, gy, 0), 12, [0xffd23f, 0xfff2cc, 0xffb02e], 5);
+          spawnRing(new THREE.Vector3(0, gy, 0.2), 0xffd23f, false, 0.5, 2.6, 0.5);
         }
 
         const hitR = m.hitR;
@@ -742,29 +897,19 @@
           crash('water');
         }
       }
-      camY += (2.6 + bird.group.position.y * 0.35 - camY) * Math.min(1, dt * 3);
+      camY += (2.6 + bird.group.position.y * 0.35 - camY) * Math.min(1, dt * 2.2);
+      lookYSmooth += (bird.group.position.y * 0.55 + 1.1 - lookYSmooth) * Math.min(1, dt * 4);
     } else if (state === 'DYING') {
-      birdShadow.visible = true;
       dyingTime += dt;
       vy -= CFG.dyingGravity * dt;
       const b = bird.group.position;
       b.y += vy * dt;
       bird.group.rotation.z += dt * 7;
+      lookYSmooth += (b.y * 0.55 + 1.1 - lookYSmooth) * Math.min(1, dt * 4);
       if (b.y - CFG.birdR <= CFG.waterY || dyingTime > 1.6) {
         b.y = Math.max(b.y, CFG.waterY + CFG.birdR);
         gameOver();
       }
-    } else if (state === 'GAMEOVER') {
-      birdShadow.visible = true;
-    }
-
-    if (birdShadow.visible) {
-      const b = bird.group.position;
-      const hAbove = Math.max(0, b.y - CFG.waterY);
-      birdShadow.position.set(b.x, CFG.waterY + 0.05, b.z);
-      const s = 0.8 + hAbove * 0.12;
-      birdShadow.scale.set(s, s, s);
-      birdShadow.material.opacity = Math.max(0.05, 0.4 - hAbove * 0.025);
     }
 
     let sx = 0;
@@ -777,8 +922,7 @@
     camera.position.y = camY + sy;
     camera.position.z = 9;
     if (state !== 'MENU') camera.position.x += sx;
-    const lookY = state === 'MENU' ? 2.4 : bird.group.position.y * 0.55 + 1.1;
-    camera.lookAt(0, lookY, -12);
+    camera.lookAt(0, lookYSmooth, -12);
 
     updateBirdVisual(dt);
   }
@@ -786,6 +930,11 @@
   function animate() {
     requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
+    if (hitStop > 0) {
+      hitStop -= dt;
+      renderer.render(scene, camera);
+      return;
+    }
     update(dt);
     renderer.render(scene, camera);
   }

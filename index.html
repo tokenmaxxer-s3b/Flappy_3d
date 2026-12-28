@@ -7,23 +7,34 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Flappy 3D</title>
+<title>Flappy Duck</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="game"></div>
 <div id="score">0</div>
-<button id="mute" aria-label="Toggle sound">🔊</button>
+<button id="mute" aria-label="Toggle sound">
+  <svg id="iconSound" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+    <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+    <path d="M18.5 5.5a9 9 0 0 1 0 13"/>
+  </svg>
+  <svg id="iconMuted" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none"/>
+    <line x1="16" y1="9" x2="22" y2="15"/>
+    <line x1="22" y1="9" x2="16" y2="15"/>
+  </svg>
+</button>
 
 <div id="menu" class="overlay">
-  <div class="title">FLAPPY<span>3D</span></div>
+  <div class="title">FLAPPY<span>DUCK</span></div>
   <div class="best">BEST <b id="menuBest">0</b></div>
   <div id="modeSwitch" class="mode-switch">
     <button id="modeNormal" class="mode-btn active">NORMAL</button>
     <button id="modeEasy" class="mode-btn">EASY</button>
   </div>
-  <div class="hint pulse">TAP TO FLY</div>
+  <div class="hint bob">TAP TO FLAP</div>
   <div class="sub">Touch · Click · Space</div>
 </div>
 
@@ -31,12 +42,16 @@
   <div class="card">
     <div class="over-title">GAME OVER</div>
     <div id="newBest" class="badge hidden">NEW BEST!</div>
+    <div id="medal" class="medal hidden">
+      <div class="medal-circle"></div>
+      <div id="medalLabel" class="medal-label"></div>
+    </div>
     <div class="scores">
       <div>SCORE<b id="finalScore">0</b></div>
       <div>BEST<b id="bestScore">0</b></div>
     </div>
     <div id="overMode" class="sub"></div>
-    <button id="again">FLY AGAIN</button>
+    <button id="again">PLAY AGAIN</button>
   </div>
 </div>
 

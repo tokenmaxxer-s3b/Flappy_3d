@@ -33,7 +33,7 @@ body {
   color: #fff;
   opacity: 0;
   pointer-events: none;
-  text-shadow: 0 4px 0 rgba(20, 60, 120, 0.35), 0 0 24px rgba(20, 60, 120, 0.25);
+  text-shadow: 0 4px 0 rgba(20, 60, 120, 0.35), 0 10px 30px rgba(20, 60, 120, 0.35);
   z-index: 5;
 }
 #score.visible { opacity: 1; }
@@ -49,13 +49,17 @@ body {
   right: 12px;
   width: 44px;
   height: 44px;
-  font-size: 22px;
-  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 12px;
+  border-radius: 14px;
   cursor: pointer;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
   z-index: 20;
 }
 
@@ -109,6 +113,16 @@ body {
   text-shadow: 0 2px 10px rgba(20, 60, 120, 0.4);
 }
 .hint.pulse { animation: pulse 1.4s ease-in-out infinite; }
+.hint.bob { animation: bob 2.2s ease-in-out infinite; }
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.title { animation: titleFloat 4s ease-in-out infinite; }
+@keyframes titleFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
 @keyframes pulse {
   0%, 100% { transform: scale(1); opacity: 0.85; }
   50% { transform: scale(1.08); opacity: 1; }
@@ -205,5 +219,24 @@ body {
   transition: transform 0.08s, box-shadow 0.08s;
 }
 #again:active { transform: translateY(4px); box-shadow: 0 2px 0 #d99a12; }
+
+.medal { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.medal-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  box-shadow: inset -6px -8px 14px rgba(0, 0, 0, 0.25), inset 4px 6px 10px rgba(255, 255, 255, 0.5), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.medal.gold .medal-circle { background: radial-gradient(circle at 32% 28%, #fff6d8, #ffd23f 45%, #d99a12 90%); }
+.medal.silver .medal-circle { background: radial-gradient(circle at 32% 28%, #ffffff, #c0ccd8 45%, #8a99a8 90%); }
+.medal.bronze .medal-circle { background: radial-gradient(circle at 32% 28%, #f6d7b0, #cd7f32 45%, #8a4b1f 90%); }
+.medal-label {
+  font-family: 'Arial Black', sans-serif;
+  font-size: 13px;
+  letter-spacing: 3px;
+  color: #ffd23f;
+}
+.medal.silver .medal-label { color: #e8eef4; }
+.medal.bronze .medal-label { color: #e8b98a; }
 
 .hidden { display: none !important; }
