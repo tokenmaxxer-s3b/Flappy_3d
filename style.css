@@ -116,6 +116,33 @@ body {
 
 .sub { color: rgba(255, 255, 255, 0.85); font-size: 14px; letter-spacing: 1px; }
 
+.mode-switch {
+  display: flex;
+  gap: 6px;
+  background: rgba(10, 30, 70, 0.35);
+  padding: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  pointer-events: auto;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.mode-btn {
+  border: none;
+  cursor: pointer;
+  font-family: 'Arial Black', sans-serif;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: #eaf6ff;
+  background: transparent;
+  padding: 10px 26px;
+  border-radius: 999px;
+}
+.mode-btn.active {
+  background: linear-gradient(180deg, #ffe27a, #ffc62e);
+  color: #5a3a00;
+}
+
 #over { background: rgba(10, 25, 60, 0.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 
 .card {

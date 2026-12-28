@@ -1,27 +1,22 @@
-/* Flappy 3D — a polished 3D flappy bird built with three.js.
-   All visuals and sounds are generated in code: no external assets. */
 (() => {
   'use strict';
 
-  // ===== Config =====
   const CFG = {
-    gravity: 24,
-    flapV: 8.4,
     birdR: 0.42,
     pipeR: 1.15,
-    groundY: -4,
+    waterY: -4,
     ceilY: 12,
     spawnZ: -78,
     firstPipeZ: -48,
     despawnZ: 16,
-    baseSpeed: 13,
-    maxSpeed: 23,
-    baseGap: 3.6,
-    minGap: 2.7,
-    spacing: 21,
+    dyingGravity: 24,
   };
 
-  // ===== DOM =====
+  const MODES = {
+    normal: { speed: 13, maxSpeed: 23, growth: 0.35, gap: 3.6, minGap: 2.7, gapShrink: 0.03, spacing: 21, gravity: 24, flapV: 8.4, hitR: 0.42 },
+    easy: { speed: 9, maxSpeed: 14, growth: 0.2, gap: 5.6, minGap: 4.6, gapShrink: 0.02, spacing: 26, gravity: 20, flapV: 8.0, hitR: 0.3 },
+  };
+
   const $ = (id) => document.getElementById(id);
   const ui = {
     score: $('score'),
@@ -31,58 +26,167 @@
     finalScore: $('finalScore'),
     bestScore: $('bestScore'),
     newBest: $('newBest'),
+    overMode: $('overMode'),
     mute: $('mute'),
+    modeSwitch: $('modeSwitch'),
+    modeNormal: $('modeNormal'),
+    modeEasy: $('modeEasy'),
   };
 
-  // ===== Renderer / Scene =====
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   $('game').appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xcfe8ff, 38, 105);
+  scene.fog = new THREE.Fog(0xe4f2fc, 50, 160);
 
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 220);
   camera.position.set(0, 3.2, 9);
 
-  scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x4a7a4a, 0.95));
-  const sunLight = new THREE.DirectionalLight(0xfff2d8, 1.15);
-  sunLight.position.set(-12, 20, 8);
+  scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x2a4a5a, 0.45));
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.4);
+  sunLight.position.set(-30, 35, -40);
   scene.add(sunLight);
+  const fillLight = new THREE.DirectionalLight(0x9ec8ff, 0.35);
+  fillLight.position.set(20, 10, 30);
+  scene.add(fillLight);
 
-  // ===== Canvas-generated textures (no image assets) =====
   function canvasTex(w, h, draw) {
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     draw(c.getContext('2d'), w, h);
-    return new THREE.CanvasTexture(c);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }
 
-  scene.background = canvasTex(16, 256, (g, w, h) => {
-    const grd = g.createLinearGradient(0, 0, 0, h);
-    grd.addColorStop(0, '#2f7fef');
-    grd.addColorStop(0.55, '#8ec9ff');
-    grd.addColorStop(1, '#eaf6ff');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, w, h);
-  });
+  function makeSkyTexture() {
+    const w = 1024;
+    const h = 512;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    const img = g.createImageData(w, h);
+    const stops = [
+      { t: 0.0, c: [38, 100, 198] },
+      { t: 0.42, c: [112, 176, 238] },
+      { t: 0.7, c: [180, 218, 248] },
+      { t: 1.0, c: [228, 242, 252] },
+    ];
+    const sample = (t) => {
+      let i = 0;
+      while (i < stops.length - 2 && t > stops[i + 1].t) i++;
+      const a = stops[i];
+      const b = stops[i + 1];
+      const f = Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)));
+      return [
+        a.c[0] + (b.c[0] - a.c[0]) * f,
+        a.c[1] + (b.c[1] - a.c[1]) * f,
+        a.c[2] + (b.c[2] - a.c[2]) * f,
+      ];
+    };
+    for (let y = 0; y < h; y++) {
+      const col = sample(y / (h - 1));
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const n = (Math.random() - 0.5) * 3;
+        img.data[i] = col[0] + n;
+        img.data[i + 1] = col[1] + n;
+        img.data[i + 2] = col[2] + n;
+        img.data[i + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
 
-  const sunTex = canvasTex(128, 128, (g, w, h) => {
-    const grd = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
-    grd.addColorStop(0, 'rgba(255,250,220,1)');
-    grd.addColorStop(0.25, 'rgba(255,240,180,0.9)');
-    grd.addColorStop(1, 'rgba(255,240,180,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, w, h);
-  });
-  const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: sunTex, transparent: true, depthWrite: false, fog: false,
+  const skyTex = makeSkyTexture();
+  scene.background = skyTex;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+  pmrem.dispose();
+
+  function makeGlowTexture(inner, mid) {
+    return canvasTex(128, 128, (g, w, h) => {
+      const grd = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+      grd.addColorStop(0, inner);
+      grd.addColorStop(0.3, mid);
+      grd.addColorStop(1, 'rgba(255,240,180,0)');
+      g.fillStyle = grd;
+      g.fillRect(0, 0, w, h);
+    });
+  }
+  const sunCore = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: makeGlowTexture('rgba(255,252,235,1)', 'rgba(255,244,200,0.9)'),
+    transparent: true, depthWrite: false, fog: false,
   }));
-  sunSprite.scale.set(22, 22, 1);
-  sunSprite.position.set(-20, 22, -75);
-  scene.add(sunSprite);
+  sunCore.scale.set(13, 13, 1);
+  sunCore.position.set(-20, 22, -75);
+  scene.add(sunCore);
+  const sunHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: makeGlowTexture('rgba(255,246,210,0.55)', 'rgba(255,240,180,0.25)'),
+    transparent: true, depthWrite: false, fog: false,
+  }));
+  sunHalo.scale.set(44, 44, 1);
+  sunHalo.position.copy(sunCore.position);
+  scene.add(sunHalo);
+
+  function makeWaterNormalTexture() {
+    const size = 256;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const g = c.getContext('2d');
+    const img = g.createImageData(size, size);
+    const waves = [
+      { fx: 2, fy: 1, a: 1.0, p: 0.0 },
+      { fx: -1, fy: 3, a: 0.7, p: 1.7 },
+      { fx: 4, fy: -2, a: 0.45, p: 4.2 },
+      { fx: 3, fy: 5, a: 0.3, p: 2.4 },
+      { fx: -6, fy: 2, a: 0.22, p: 5.1 },
+      { fx: 8, fy: 7, a: 0.12, p: 0.8 },
+    ];
+    const S = 5;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        let dx = 0;
+        let dy = 0;
+        for (const wv of waves) {
+          const arg = (2 * Math.PI * (wv.fx * x + wv.fy * y)) / size + wv.p;
+          const cs = Math.cos(arg);
+          dx += wv.a * ((2 * Math.PI * wv.fx) / size) * cs;
+          dy += wv.a * ((2 * Math.PI * wv.fy) / size) * cs;
+        }
+        let nx = -dx * S;
+        let ny = -dy * S;
+        let nz = 1;
+        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        nx /= len;
+        ny /= len;
+        nz /= len;
+        const i = (y * size + x) * 4;
+        img.data[i] = (nx * 0.5 + 0.5) * 255;
+        img.data[i + 1] = (ny * 0.5 + 0.5) * 255;
+        img.data[i + 2] = (nz * 0.5 + 0.5) * 255;
+        img.data[i + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(48, 48);
+    return t;
+  }
+  const waterNormalTex = makeWaterNormalTexture();
 
   const pipeTex = canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#3fae5a';
@@ -97,38 +201,31 @@
   });
   pipeTex.wrapS = pipeTex.wrapT = THREE.RepeatWrapping;
 
-  const groundTex = canvasTex(64, 64, (g, w, h) => {
-    g.fillStyle = '#4da653';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#459a4b';
-    g.fillRect(0, 0, w, h / 2);
-    g.fillStyle = 'rgba(255,255,255,0.05)';
-    g.fillRect(0, h / 2 - 2, w, 2);
-  });
-  groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
-  groundTex.repeat.set(24, 24);
-
-  // ===== World: ground, hills, clouds =====
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(500, 500),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 })
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(1200, 1200),
+    new THREE.MeshStandardMaterial({
+      color: 0x0e5a78,
+      roughness: 0.12,
+      metalness: 0.0,
+      normalMap: waterNormalTex,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      envMapIntensity: 1.25,
+    })
   );
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = CFG.groundY;
-  scene.add(ground);
+  water.rotation.x = -Math.PI / 2;
+  water.position.y = CFG.waterY;
+  scene.add(water);
 
-  const hillMat = new THREE.MeshBasicMaterial({ color: 0xa9d4b7 });
+  const hillMat = new THREE.MeshStandardMaterial({ color: 0x86b89b, roughness: 1 });
   for (let i = 0; i < 7; i++) {
-    const hill = new THREE.Mesh(
-      new THREE.ConeGeometry(10 + Math.random() * 10, 6 + Math.random() * 5, 24),
-      hillMat
-    );
-    hill.position.set(-45 + i * 15 + Math.random() * 6, CFG.groundY, -92 - Math.random() * 8);
+    const hh = 6 + Math.random() * 5;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(10 + Math.random() * 10, hh, 24), hillMat);
+    hill.position.set(-45 + i * 15 + Math.random() * 6, CFG.waterY + hh / 2 - 1.2, -92 - Math.random() * 8);
     scene.add(hill);
   }
 
   const clouds = [];
-  const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
   const cloudGeo = new THREE.SphereGeometry(1, 12, 10);
   for (let i = 0; i < 9; i++) {
     const cl = new THREE.Group();
@@ -146,13 +243,12 @@
     clouds.push(cl);
   }
 
-  // ===== Bird (built from primitives) =====
   function buildBird() {
     const g = new THREE.Group();
-    const yellow = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.55 });
-    const darkYellow = new THREE.MeshStandardMaterial({ color: 0xf0b429, roughness: 0.55 });
-    const orange = new THREE.MeshStandardMaterial({ color: 0xff8c1a, roughness: 0.5 });
-    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+    const yellow = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.35, metalness: 0.05, envMapIntensity: 0.7 });
+    const darkYellow = new THREE.MeshStandardMaterial({ color: 0xf0b429, roughness: 0.4, envMapIntensity: 0.7 });
+    const orange = new THREE.MeshStandardMaterial({ color: 0xff8c1a, roughness: 0.4, envMapIntensity: 0.6 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
     const black = new THREE.MeshBasicMaterial({ color: 0x1a1a2a });
 
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 18), yellow);
@@ -205,18 +301,51 @@
   }
   const bird = buildBird();
 
-  // ===== Pipes =====
+  const shadowTex = canvasTex(128, 128, (g, w, h) => {
+    const grd = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+    grd.addColorStop(0, 'rgba(0,20,30,0.55)');
+    grd.addColorStop(1, 'rgba(0,20,30,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+  });
+  const birdShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 24),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
+  );
+  birdShadow.rotation.x = -Math.PI / 2;
+  birdShadow.visible = false;
+  scene.add(birdShadow);
+
   const pipes = [];
   const pipeGeo = new THREE.CylinderGeometry(CFG.pipeR, CFG.pipeR, 1, 24);
-  const pipeMat = new THREE.MeshStandardMaterial({ map: pipeTex, roughness: 0.45, metalness: 0.05 });
+  const pipeMat = new THREE.MeshPhysicalMaterial({
+    map: pipeTex, roughness: 0.3, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.25, envMapIntensity: 1.0,
+  });
   const rimGeo = new THREE.TorusGeometry(CFG.pipeR + 0.03, 0.13, 12, 36);
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x2e9e4f, emissive: 0x144d28, roughness: 0.4 });
+  const foamGeo = new THREE.TorusGeometry(CFG.pipeR + 0.28, 0.09, 8, 32);
+  const foamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 });
+
+  let mode = localStorage.getItem('flappy3d.mode') === 'easy' ? 'easy' : 'normal';
+  let state = 'MENU';
+  let score = 0;
+  let best = parseInt(localStorage.getItem('flappy3d.best') || '0', 10) || 0;
+  let vy = 0;
+  let flapTimer = 0;
+  let dyingTime = 0;
+  let restartLock = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let camY = 3.2;
+  let time = 0;
 
   function currentSpeed() {
-    return Math.min(CFG.baseSpeed + score * 0.35, CFG.maxSpeed);
+    const m = MODES[mode];
+    return Math.min(m.speed + score * m.growth, m.maxSpeed);
   }
   function currentGap() {
-    return Math.max(CFG.baseGap - score * 0.03, CFG.minGap);
+    const m = MODES[mode];
+    return Math.max(m.gap - score * m.gapShrink, m.minGap);
   }
 
   function spawnPipe(z) {
@@ -226,10 +355,10 @@
     const gapTop = center + gap / 2;
     const g = new THREE.Group();
 
-    const hB = Math.max(gapBottom - CFG.groundY, 0.5);
+    const hB = Math.max(gapBottom - CFG.waterY, 0.5);
     const bottom = new THREE.Mesh(pipeGeo, pipeMat);
     bottom.scale.y = hB;
-    bottom.position.y = CFG.groundY + hB / 2;
+    bottom.position.y = CFG.waterY + hB / 2;
     g.add(bottom);
 
     const hT = 42;
@@ -247,6 +376,11 @@
     rimT.position.y = gapTop;
     g.add(rimT);
 
+    const foam = new THREE.Mesh(foamGeo, foamMat);
+    foam.rotation.x = Math.PI / 2;
+    foam.position.y = CFG.waterY + 0.04;
+    g.add(foam);
+
     g.position.z = z;
     g.userData = { gapBottom, gapTop, scored: false };
     scene.add(g);
@@ -258,7 +392,6 @@
     pipes.length = 0;
   }
 
-  // ===== Particle pool =====
   const particles = [];
   const pGeo = new THREE.SphereGeometry(0.09, 6, 6);
   for (let i = 0; i < 64; i++) {
@@ -306,7 +439,6 @@
     }
   }
 
-  // ===== Audio (synthesised with WebAudio, no sound files) =====
   let actx = null;
   let muted = localStorage.getItem('flappy3d.muted') === '1';
 
@@ -363,6 +495,24 @@
     src.start();
     blip(150, 40, 0.3, 'sawtooth', 0.12);
   }
+  function sfxSplash() {
+    if (!actx || muted) return;
+    const dur = 0.4;
+    const buf = actx.createBuffer(1, actx.sampleRate * dur, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    const f = actx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = 900;
+    const g = actx.createGain();
+    g.gain.value = 0.22;
+    src.connect(f);
+    f.connect(g);
+    g.connect(actx.destination);
+    src.start();
+  }
 
   function vibrate(p) {
     if (navigator.vibrate) navigator.vibrate(p);
@@ -371,7 +521,20 @@
   function updateMuteIcon() {
     ui.mute.textContent = muted ? '🔇' : '🔊';
   }
+  function updateModeUI() {
+    ui.modeNormal.classList.toggle('active', mode === 'normal');
+    ui.modeEasy.classList.toggle('active', mode === 'easy');
+  }
+  function setMode(m) {
+    mode = m;
+    localStorage.setItem('flappy3d.mode', m);
+    updateModeUI();
+  }
   updateMuteIcon();
+  updateModeUI();
+  ui.menuBest.textContent = best;
+  ui.bestScore.textContent = best;
+
   ui.mute.addEventListener('click', (e) => {
     e.stopPropagation();
     muted = !muted;
@@ -383,22 +546,9 @@
     }
   });
   ui.mute.addEventListener('pointerdown', (e) => e.stopPropagation());
-
-  // ===== Game state =====
-  let state = 'MENU'; // MENU | PLAYING | DYING | GAMEOVER
-  let score = 0;
-  let best = parseInt(localStorage.getItem('flappy3d.best') || '0', 10) || 0;
-  let vy = 0;
-  let flapTimer = 0;
-  let dyingTime = 0;
-  let restartLock = 0;
-  let shakeTime = 0;
-  let shakeMag = 0;
-  let camY = 3.2;
-  let time = 0;
-
-  ui.menuBest.textContent = best;
-  ui.bestScore.textContent = best;
+  ui.modeSwitch.addEventListener('pointerdown', (e) => e.stopPropagation());
+  ui.modeNormal.addEventListener('click', () => setMode('normal'));
+  ui.modeEasy.addEventListener('click', () => setMode('easy'));
 
   function setScoreUI() {
     ui.score.textContent = score;
@@ -414,7 +564,7 @@
     clearPipes();
     bird.group.position.set(0, 2, 0);
     bird.group.rotation.set(0, 0, 0);
-    vy = CFG.flapV;
+    vy = MODES[mode].flapV;
     flapTimer = 0.3;
     spawnPipe(CFG.firstPipeZ);
     state = 'PLAYING';
@@ -425,16 +575,22 @@
     vibrate(8);
   }
 
-  function crash() {
+  function crash(cause) {
     if (state !== 'PLAYING') return;
     state = 'DYING';
     dyingTime = 0;
-    sfxHit();
-    vibrate([30, 40, 90]);
     shakeTime = 0.5;
     shakeMag = 0.35;
-    burst(bird.group.position, 26, [0xff8c1a, 0xffd23f, 0xff5a3c, 0x999999], 7);
-    burst(bird.group.position, 10, [0xffffff, 0xfff2cc], 4);
+    if (cause === 'water') {
+      sfxSplash();
+      vibrate([20, 30, 60]);
+      burst(new THREE.Vector3(0, CFG.waterY + 0.2, 0), 24, [0xffffff, 0xbfe8ff, 0x7fc4e8], 6);
+    } else {
+      sfxHit();
+      vibrate([30, 40, 90]);
+      burst(bird.group.position, 26, [0xff8c1a, 0xffd23f, 0xff5a3c, 0x999999], 7);
+      burst(bird.group.position, 10, [0xffffff, 0xfff2cc], 4);
+    }
   }
 
   function gameOver() {
@@ -447,6 +603,7 @@
     ui.finalScore.textContent = score;
     ui.bestScore.textContent = best;
     ui.menuBest.textContent = best;
+    ui.overMode.textContent = mode === 'easy' ? 'EASY MODE' : 'NORMAL MODE';
     ui.newBest.classList.toggle('hidden', !isBest);
     ui.over.classList.remove('hidden');
     restartLock = performance.now() + 650;
@@ -459,7 +616,7 @@
       return;
     }
     if (state === 'PLAYING') {
-      vy = CFG.flapV;
+      vy = MODES[mode].flapV;
       flapTimer = 0.3;
       sfxFlap();
       vibrate(8);
@@ -469,7 +626,6 @@
     }
   }
 
-  // ===== Input =====
   window.addEventListener('pointerdown', (e) => {
     if (e.target === ui.mute) return;
     flap();
@@ -488,7 +644,6 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  // ===== Update loop =====
   const clock = new THREE.Clock();
 
   function updateBirdVisual(dt) {
@@ -513,6 +668,10 @@
   function update(dt) {
     time += dt;
 
+    waterNormalTex.offset.x = (waterNormalTex.offset.x + dt * 0.008) % 1;
+    const flow = state === 'PLAYING' ? currentSpeed() * 0.0015 : 0;
+    waterNormalTex.offset.y = (waterNormalTex.offset.y + dt * (0.012 + flow)) % 1;
+
     for (const cl of clouds) {
       cl.position.z += cl.userData.speed * dt;
       if (cl.position.z > 25) {
@@ -528,9 +687,12 @@
       bird.group.rotation.x = Math.sin(time * 2) * 0.08;
       camY += (3.4 - camY) * Math.min(1, dt * 3);
       camera.position.x = Math.sin(time * 0.25) * 1.4;
+      birdShadow.visible = false;
     } else if (state === 'PLAYING') {
+      birdShadow.visible = true;
       camera.position.x += (0 - camera.position.x) * Math.min(1, dt * 3);
-      vy -= CFG.gravity * dt;
+      const m = MODES[mode];
+      vy -= m.gravity * dt;
       const b = bird.group.position;
       b.y += vy * dt;
       if (b.y > CFG.ceilY) {
@@ -541,7 +703,6 @@
       bird.group.rotation.x += (targetRot - bird.group.rotation.x) * Math.min(1, dt * 8);
 
       const speed = currentSpeed();
-      groundTex.offset.y += speed * dt * 0.048;
 
       for (let i = pipes.length - 1; i >= 0; i--) {
         const p = pipes[i];
@@ -561,9 +722,10 @@
           );
         }
 
-        if (Math.abs(p.position.z) < CFG.pipeR + CFG.birdR) {
+        const hitR = m.hitR;
+        if (Math.abs(p.position.z) < CFG.pipeR + hitR) {
           const b2 = bird.group.position;
-          if (b2.y - CFG.birdR < ud.gapBottom || b2.y + CFG.birdR > ud.gapTop) crash();
+          if (b2.y - hitR < ud.gapBottom || b2.y + hitR > ud.gapTop) crash('pipe');
         }
 
         if (p.position.z > CFG.despawnZ) {
@@ -574,23 +736,35 @@
 
       if (state === 'PLAYING') {
         const last = pipes[pipes.length - 1];
-        if (!last || last.position.z > CFG.spawnZ + CFG.spacing) spawnPipe(CFG.spawnZ);
-        if (bird.group.position.y - CFG.birdR <= CFG.groundY) {
-          bird.group.position.y = CFG.groundY + CFG.birdR;
-          crash();
+        if (!last || last.position.z > CFG.spawnZ + m.spacing) spawnPipe(CFG.spawnZ);
+        if (bird.group.position.y - m.hitR <= CFG.waterY) {
+          bird.group.position.y = CFG.waterY + m.hitR;
+          crash('water');
         }
       }
       camY += (2.6 + bird.group.position.y * 0.35 - camY) * Math.min(1, dt * 3);
     } else if (state === 'DYING') {
+      birdShadow.visible = true;
       dyingTime += dt;
-      vy -= CFG.gravity * dt;
+      vy -= CFG.dyingGravity * dt;
       const b = bird.group.position;
       b.y += vy * dt;
       bird.group.rotation.z += dt * 7;
-      if (b.y - CFG.birdR <= CFG.groundY || dyingTime > 1.6) {
-        b.y = Math.max(b.y, CFG.groundY + CFG.birdR);
+      if (b.y - CFG.birdR <= CFG.waterY || dyingTime > 1.6) {
+        b.y = Math.max(b.y, CFG.waterY + CFG.birdR);
         gameOver();
       }
+    } else if (state === 'GAMEOVER') {
+      birdShadow.visible = true;
+    }
+
+    if (birdShadow.visible) {
+      const b = bird.group.position;
+      const hAbove = Math.max(0, b.y - CFG.waterY);
+      birdShadow.position.set(b.x, CFG.waterY + 0.05, b.z);
+      const s = 0.8 + hAbove * 0.12;
+      birdShadow.scale.set(s, s, s);
+      birdShadow.material.opacity = Math.max(0.05, 0.4 - hAbove * 0.025);
     }
 
     let sx = 0;
